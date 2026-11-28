@@ -139,6 +139,8 @@ object TvServer {
         .replace("%PHONEWAIT%", Str.p("الموبايل متصل ✓ مستني الترجمة...", "Phone connected ✓ waiting for translation..."))
         .replace("%PHONECONN%", Str.p("الموبايل متصل ✓", "Phone connected ✓"))
         .replace("%ERR%", Str.p("مشكلة في الاتصال، حدّث الصفحة", "Connection problem, refresh the page"))
+        .replace("%RETRY%", Str.p("الاتصال وقع، بيحاول تاني...", "Connection lost, retrying..."))
+        .replace("%SCRIPT%", Str.p("سكريبت الاتصال محمّلش، حدّث الصفحة", "Connection script failed to load, refresh the page"))
 
     private val PAGE = """
 <!DOCTYPE html>
@@ -148,6 +150,7 @@ object TvServer {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%TITLE%</title>
 <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+<script>if (typeof mqtt === 'undefined') { document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"><\/script>'); }</script>
 <style>
   @font-face{font-family:'Cairo';src:url('/cairo.ttf') format('truetype');font-weight:900;font-style:normal}
   html,body{margin:0;padding:0;background:#000;color:#fff;font-family:sans-serif;height:100%;overflow:hidden}
@@ -220,15 +223,16 @@ else { document.getElementById('inputs').style.display = 'none'; }
   var capsEl = document.getElementById('caps');
   var caps = {};
   var timers = {};
-  var curStyle = {fontSize:'2.6vw', color:'#fff', background:'rgba(0,0,0,.45)', dur:'M'};
-  var SIZES = {S:'1.8vw', M:'2.6vw', L:'3.4vw', H:'4.4vw'};
+  var curStyle = {size:'M', scale:100, fontSize:'2.6vw', color:'#fff', background:'rgba(0,0,0,.45)', dur:'M'};
+  var SIZES = {XS:1.3, S:1.8, M:2.6, L:3.4, H:4.4};
   if (window.__nonWebOS) {
     // Captions-only window (split-screen next to HDMI): bigger text.
-    SIZES = {S:'3vw', M:'4.2vw', L:'5.4vw', H:'7vw'};
-    curStyle.fontSize = SIZES.M;
+    SIZES = {XS:2.2, S:3, M:4.2, L:5.4, H:7};
   }
+  function scaled(name){ return (SIZES[name] * curStyle.scale / 100) + 'vw'; }
+  curStyle.fontSize = scaled(curStyle.size);
   function applyStyle(el){
-    if (!el.dataset.customSize) el.style.fontSize = curStyle.fontSize;
+    el.style.fontSize = el.dataset.sizeName ? scaled(el.dataset.sizeName) : curStyle.fontSize;
     el.style.background = curStyle.background;
     if (!el.dataset.custom) el.style.color = curStyle.color;
   }
@@ -242,8 +246,16 @@ else { document.getElementById('inputs').style.display = 'none'; }
     }
     return caps[box];
   }
-  var client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {connectTimeout: 10000});
-  client.on('connect', function(){
+  if (typeof mqtt === 'undefined') { statusEl.textContent = '%SCRIPT%'; return; }
+  var BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+  var brokerIdx = 0;
+  var client = null;
+  var connectedOnce = false;
+  function connectBroker(){
+    statusEl.textContent = '%CONNECTING%';
+    client = mqtt.connect(BROKERS[brokerIdx], {connectTimeout: 10000, reconnectPeriod: 0});
+    client.on('connect', function(){
+      connectedOnce = true;
     statusEl.textContent = '%WAITPHONE%';
     client.subscribe('merso/gametranslate/v1/' + code + '/sub');
     client.subscribe('merso/gametranslate/v1/' + code + '/presence');
@@ -255,8 +267,9 @@ else { document.getElementById('inputs').style.display = 'none'; }
     try {
       var msg = JSON.parse(payload.toString());
       if (topic.slice(-6) === '/style') {
-        var sizes = SIZES;
-        if (msg.size && SIZES[msg.size]) curStyle.fontSize = SIZES[msg.size];
+        if (msg.size && SIZES[msg.size]) curStyle.size = msg.size;
+        if (typeof msg.scale === 'number') curStyle.scale = msg.scale;
+        curStyle.fontSize = scaled(curStyle.size);
         if (msg.color) curStyle.color = (msg.color === 'yellow') ? '#FFD400' : '#fff';
         if (typeof msg.bg === 'number') curStyle.background = 'rgba(0,0,0,' + (msg.bg/100) + ')';
         if (msg.dur) curStyle.dur = msg.dur;
@@ -292,8 +305,8 @@ else { document.getElementById('inputs').style.display = 'none'; }
         var y = (typeof msg.y === 'number') ? msg.y : 0.9;
         var el = getCap(box);
         el.textContent = msg.ar;
-        if (msg.size && SIZES[msg.size]) { el.style.fontSize = SIZES[msg.size]; el.dataset.customSize = '1'; }
-        else { el.style.fontSize = curStyle.fontSize; el.dataset.customSize = ''; }
+        if (msg.size && SIZES[msg.size]) { el.dataset.sizeName = msg.size; el.style.fontSize = scaled(msg.size); }
+        else { el.dataset.sizeName = ''; el.style.fontSize = curStyle.fontSize; }
         if (msg.color) { el.style.color = msg.color; el.dataset.custom = '1'; }
         else { el.style.color = curStyle.color; el.dataset.custom = ''; }
         el.style.left = (x * 100) + '%';
@@ -309,7 +322,15 @@ else { document.getElementById('inputs').style.display = 'none'; }
       }
     } catch(e){}
   });
-  client.on('error', function(){ statusEl.textContent = '%ERR%'; });
+    client.on('error', function(){});
+    client.on('close', function(){
+      statusEl.textContent = '%RETRY%';
+      try { client.end(true); } catch(e){}
+      brokerIdx = (brokerIdx + 1) % BROKERS.length;
+      setTimeout(connectBroker, connectedOnce ? 3000 : 1500);
+    });
+  }
+  connectBroker();
 })();
 </script>
 </body>
