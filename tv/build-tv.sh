@@ -19,7 +19,7 @@ echo "== aapt2 link =="
 $BT/aapt2 link \
   --manifest $PROJ/app/src/main/AndroidManifest.xml \
   -I $AJAR \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 14 --version-name 2.2.1 \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 16 --version-name 2.2.2 \
   --java $OUT/gen \
   -o $OUT/base.apk \
   $OUT/flat/res.zip
