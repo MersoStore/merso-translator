@@ -89,6 +89,10 @@ object Prefs {
     fun tvSize(ctx: Context): String = sp(ctx).getString("tv_size", "M") ?: "M"
     fun setTvSize(ctx: Context, v: String) = sp(ctx).edit().putString("tv_size", v).apply()
 
+    // Free font scale (percent) multiplied over the chosen size.
+    fun tvScale(ctx: Context): Int = sp(ctx).getInt("tv_scale", 100).coerceIn(50, 200)
+    fun setTvScale(ctx: Context, v: Int) = sp(ctx).edit().putInt("tv_scale", v.coerceIn(50, 200)).apply()
+
     fun tvColor(ctx: Context): String = sp(ctx).getString("tv_color", "white") ?: "white"
     fun setTvColor(ctx: Context, v: String) = sp(ctx).edit().putString("tv_color", v).apply()
 
