@@ -82,7 +82,7 @@ object MqttSender {
         try {
             val code = Prefs.code(ctx)
             if (code.length < 4) return
-            val payload = """{"size":"${Prefs.tvSize(ctx)}","color":"${Prefs.tvColor(ctx)}","bg":${Prefs.tvBg(ctx)},"dur":"${Prefs.tvDur(ctx)}"}"""
+            val payload = """{"size":"${Prefs.tvSize(ctx)}","scale":${Prefs.tvScale(ctx)},"color":"${Prefs.tvColor(ctx)}","bg":${Prefs.tvBg(ctx)},"dur":"${Prefs.tvDur(ctx)}"}"""
             client?.publish(topic(code, "style"), MqttMessage(payload.toByteArray()).apply { qos = 0; isRetained = true })
         } catch (_: Exception) {}
     }
