@@ -20,13 +20,15 @@ object TvPrefs {
     fun styleColor(ctx: Context): String = sp(ctx).getString("style_color", "white") ?: "white"
     fun styleBg(ctx: Context): Int = sp(ctx).getInt("style_bg", 45)
     fun styleDur(ctx: Context): String = sp(ctx).getString("style_dur", "M") ?: "M"
+    fun styleScale(ctx: Context): Int = sp(ctx).getInt("style_scale", 100).coerceIn(50, 200)
 
-    fun saveStyle(ctx: Context, size: String?, color: String?, bg: Int?, dur: String? = null) {
+    fun saveStyle(ctx: Context, size: String?, color: String?, bg: Int?, dur: String? = null, scale: Int? = null) {
         val e = sp(ctx).edit()
         if (size != null) e.putString("style_size", size)
         if (color != null) e.putString("style_color", color)
         if (bg != null) e.putInt("style_bg", bg)
         if (dur != null) e.putString("style_dur", dur)
+        if (scale != null) e.putInt("style_scale", scale.coerceIn(50, 200))
         e.apply()
     }
 }
