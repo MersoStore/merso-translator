@@ -189,12 +189,14 @@ class OverlayService : Service() {
 
     private fun applyStyleTo(tv: TextView, box: Int = -1) {
         val custom = customSizeByBox[box]
-        tv.textSize = custom ?: when (TvPrefs.styleSize(this)) {
+        val baseSize = custom ?: when (TvPrefs.styleSize(this)) {
+            "XS" -> 12f
             "S" -> 17f
             "L" -> 33f
             "H" -> 42f
             else -> 25f
         }
+        tv.textSize = baseSize * TvPrefs.styleScale(this) / 100f
         if (tv.tag != "custom") {
             tv.setTextColor(if (TvPrefs.styleColor(this) == "yellow") Color.parseColor("#FFD400") else Color.WHITE)
         }
@@ -211,6 +213,7 @@ class OverlayService : Service() {
             tv.text = ar
             if (size != null) {
                 customSizeByBox[box] = when (size) {
+                    "XS" -> 12f
                     "S" -> 17f
                     "L" -> 33f
                     "H" -> 42f
@@ -280,7 +283,8 @@ class OverlayService : Service() {
                                             if (msg.has("size")) msg.getString("size") else null,
                                             if (msg.has("color")) msg.getString("color") else null,
                                             if (msg.has("bg")) msg.getInt("bg") else null,
-                                            if (msg.has("dur")) msg.getString("dur") else null
+                                            if (msg.has("dur")) msg.getString("dur") else null,
+                                            if (msg.has("scale")) msg.getInt("scale") else null
                                         )
                                         main.post { applyStyle() }
                                     }
