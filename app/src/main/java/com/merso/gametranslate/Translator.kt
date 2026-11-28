@@ -49,8 +49,14 @@ object Translator {
             } catch (_: Exception) {
                 emptyMap()
             }
+            val stillMissing = missing.filter { translated[it] == null }
+            val deepl = if (stillMissing.isEmpty()) emptyMap() else try {
+                deeplBatch(stillMissing)
+            } catch (_: Exception) {
+                emptyMap()
+            }
             for (line in missing) {
-                val r = translated[line] ?: try {
+                val r = translated[line] ?: deepl[line] ?: try {
                     myMemory(line)
                 } catch (e: Exception) {
                     lastError = e.message ?: e.javaClass.simpleName
@@ -72,12 +78,18 @@ object Translator {
             r
         } catch (e: Exception) {
             try {
-                val r = myMemory(clean)
+                val r = deeplBatch(listOf(clean))[clean] ?: throw RuntimeException("empty")
                 lastError = ""
                 r
             } catch (e2: Exception) {
-                lastError = e2.message ?: e2.javaClass.simpleName
-                ""
+                try {
+                    val r = myMemory(clean)
+                    lastError = ""
+                    r
+                } catch (e3: Exception) {
+                    lastError = e3.message ?: e3.javaClass.simpleName
+                    ""
+                }
             }
         }
         if (result.isNotBlank()) cachePut(clean, result)
@@ -149,6 +161,54 @@ object Translator {
             val t = translations.optJSONObject(0)?.optString("text") ?: ""
             if (t.isNotBlank()) result[texts[i]] = t
         }
+        if (result.isEmpty()) throw RuntimeException("empty")
+        return result
+    }
+
+    // DeepL's anonymous oneshot endpoint (the one its own extension and
+    // iOS app use): professional quality with no account or sentence
+    // quota. Unofficial, so it stays a fallback, and each request is
+    // capped at 1500 characters total.
+    private fun deeplBatch(texts: List<String>): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        var chunk = mutableListOf<String>()
+        var chunkLen = 0
+        fun flush() {
+            if (chunk.isEmpty()) return
+            val arr = JSONArray()
+            for (t in chunk) arr.put(t)
+            val body = JSONObject()
+                .put("text", arr)
+                .put("target_lang", "ar")
+                .put("source_lang", "en")
+                .toString()
+            val conn = URL("https://oneshot-free.www.deepl.com/v1/translate").openConnection() as HttpURLConnection
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android)")
+            conn.setRequestProperty("Authorization", "None")
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val resp = stream.bufferedReader().use { it.readText() }
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            val translations = JSONObject(resp).optJSONArray("translations") ?: throw RuntimeException("bad")
+            for (i in chunk.indices) {
+                val t = translations.optJSONObject(i)?.optString("text") ?: ""
+                if (t.isNotBlank()) result[chunk[i]] = t
+            }
+            chunk = mutableListOf()
+            chunkLen = 0
+        }
+        for (t in texts) {
+            if (chunkLen + t.length > 1400 && chunk.isNotEmpty()) flush()
+            chunk.add(t)
+            chunkLen += t.length
+        }
+        flush()
         if (result.isEmpty()) throw RuntimeException("empty")
         return result
     }
