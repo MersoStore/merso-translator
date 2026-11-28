@@ -921,14 +921,14 @@ class MainActivity : Activity() {
             val c = boxSizeContainer ?: return
             c.removeAllViews()
             val cur = Prefs.boxSize(this@MainActivity, selectedBox)
-            val idx = when (cur) { "S" -> 1; "M" -> 2; "L" -> 3; "H" -> 4; else -> 0 }
+            val idx = when (cur) { "XS" -> 1; "S" -> 2; "M" -> 3; "L" -> 4; "H" -> 5; else -> 0 }
             c.addView(segmented(
                 listOf(
-                    Str.p("عام", "Global"), Str.p("صغير", "Small"), Str.p("عادي", "Normal"),
-                    Str.p("كبير", "Large"), Str.p("ضخم", "Huge")
+                    Str.p("عام", "Global"), Str.p("صغير جدًا", "Extra small"), Str.p("صغير", "Small"),
+                    Str.p("عادي", "Normal"), Str.p("كبير", "Large"), Str.p("ضخم", "Huge")
                 ), idx
             ) { i ->
-                Prefs.setBoxSize(this@MainActivity, selectedBox, listOf(null, "S", "M", "L", "H")[i])
+                Prefs.setBoxSize(this@MainActivity, selectedBox, listOf(null, "XS", "S", "M", "L", "H")[i])
             })
         }
         fun refreshSeek() {
@@ -1193,14 +1193,52 @@ class MainActivity : Activity() {
         val lookCard = Ui.card(this)
         lookCard.addView(Ui.cardTitle(this, Str.p("شكل الترجمة على التلفزيون", "Look on the TV")))
         lookCard.addView(Ui.bodyText(this, Str.p("حجم الخط", "Text size"), 15f, Ui.TEXT))
-        val sizes = listOf("S", "M", "L", "H")
+        val sizes = listOf("XS", "S", "M", "L", "H")
         val sizeLabels = listOf(
-            Str.p("صغير", "Small"), Str.p("متوسط", "Medium"), Str.p("كبير", "Large"), Str.p("ضخم", "Huge")
+            Str.p("صغير جدًا", "Extra small"), Str.p("صغير", "Small"), Str.p("متوسط", "Medium"),
+            Str.p("كبير", "Large"), Str.p("ضخم", "Huge")
         )
         lookCard.addView(segmented(sizeLabels, sizes.indexOf(Prefs.tvSize(this)).coerceAtLeast(0)) { i ->
             Prefs.setTvSize(this, sizes[i])
             MqttSender.publishStyle(this)
+            MqttSender.sendCaption(this, "Preview", Str.p("دي جملة تجريبية لمعاينة حجم الخط", "This is a preview sentence"), 999, 0.5f, 0.5f, null)
         })
+        lookCard.addView(Ui.bodyText(this, Str.p("مقياس الخط", "Font scale"), 15f, Ui.TEXT))
+        val scaleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scaleSeek = SeekBar(this).apply {
+            max = 30
+            progress = (Prefs.tvScale(this@MainActivity) - 50) / 5
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val scalePct = Ui.bodyText(this, "${Prefs.tvScale(this)}%", 15f, Ui.TEXT).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(10) }
+        }
+        scaleSeek.setOnTouchListener { v, e ->
+            if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            false
+        }
+        scaleSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val pct = 50 + progress * 5
+                Prefs.setTvScale(this@MainActivity, pct)
+                scalePct.text = "$pct%"
+                MqttSender.publishStyle(this@MainActivity)
+                MqttSender.sendCaption(this@MainActivity, "Preview", Str.p("دي جملة تجريبية لمعاينة حجم الخط", "This is a preview sentence"), 999, 0.5f, 0.5f, null)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        scaleRow.addView(scaleSeek)
+        scaleRow.addView(scalePct)
+        lookCard.addView(scaleRow)
         lookCard.addView(Ui.bodyText(this, Str.p("لون الترجمة", "Caption color"), 15f, Ui.TEXT))
         val manualColorLabel = Ui.bodyText(this, Str.p("لون الخط", "Text color"), 15f, Ui.TEXT)
         val colors = listOf("white", "yellow")
