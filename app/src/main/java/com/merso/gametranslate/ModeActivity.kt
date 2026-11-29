@@ -16,6 +16,17 @@ class ModeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // License gate (bridge update): refresh remote state; if the
+        // gate flips ON for a non-activated device, swap to the lock
+        // screen. Fail-open when the config is unreachable.
+        LicenseGate.refreshAsync(this) { locked ->
+            if (locked && !isFinishing && !isDestroyed) showActivationScreen()
+        }
+        if (LicenseGate.isLocked(this)) {
+            showActivationScreen()
+            return
+        }
+
         val root = Ui.screenRoot(this)
         root.gravity = Gravity.CENTER_HORIZONTAL
 
@@ -96,6 +107,79 @@ class ModeActivity : Activity() {
             gravity = Gravity.CENTER
         })
         root.addView(camCard)
+
+        val scroll = ScrollView(this).apply { addView(root) }
+        setContentView(scroll)
+        Ui.animateChildren(root)
+    }
+
+    /** Blocking activation screen shown while the license gate is ON. */
+    private fun showActivationScreen() {
+        val root = Ui.screenRoot(this)
+        root.gravity = Gravity.CENTER_HORIZONTAL
+
+        val logo = ImageView(this).apply {
+            val id = resources.getIdentifier("logo", "drawable", packageName)
+            if (id != 0) setImageResource(id)
+            layoutParams = LinearLayout.LayoutParams(dp(150), dp(150)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(30)
+            }
+        }
+        root.addView(logo)
+
+        root.addView(TextView(this).apply {
+            text = Str.p("التفعيل مطلوب", "Activation Required")
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(6))
+        })
+        root.addView(Ui.bodyText(
+            this,
+            Str.p(
+                "النسخة دي محتاجة تفعيل عشان الترجمة تشتغل. دخّل كود التفعيل اللي وصلك بعد الشراء.",
+                "This version needs activation before translation can work. Enter the activation code you received after purchase."
+            ),
+            15f, Ui.MUTED
+        ).apply { gravity = Gravity.CENTER })
+
+        val card = Ui.card(this)
+        val codeInput = Ui.inputField(this, Str.p("كود التفعيل", "Activation code"), number = false).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        card.addView(codeInput)
+        val status = Ui.bodyText(this, "", 14f, "#FF6B6B").apply { gravity = Gravity.CENTER }
+        card.addView(status)
+        card.addView(Ui.primaryButton(this, Str.p("تفعيل", "Activate")).apply {
+            setOnClickListener {
+                val code = codeInput.text.toString()
+                if (code.isBlank()) {
+                    status.text = Str.p("دخّل كود التفعيل الأول", "Enter your activation code first")
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                status.text = Str.p("بنفعّل…", "Activating…")
+                LicenseGate.activate(this@ModeActivity, code) { ok ->
+                    if (ok) {
+                        Toast.makeText(
+                            this@ModeActivity,
+                            Str.p("اتفعّل بنجاح ✓", "Activated successfully ✓"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        recreate()
+                    } else {
+                        isEnabled = true
+                        status.text = Str.p(
+                            "الكود مش صحيح أو مفيش اتصال، جرّب تاني",
+                            "Invalid code or no connection, please try again"
+                        )
+                    }
+                }
+            }
+        })
+        root.addView(card)
 
         val scroll = ScrollView(this).apply { addView(root) }
         setContentView(scroll)
