@@ -1,0 +1,165 @@
+package com.merso.gametranslate
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/**
+ * Remote license gate (bridge-update mechanism).
+ *
+ * The app fetches a tiny remote config (gate.json). While the gate is
+ * OFF the app behaves exactly as before. When the gate is flipped ON
+ * remotely, devices that have not activated are blocked from the
+ * translation flows until they enter a valid activation code.
+ *
+ * Fail-open by design: if the config cannot be fetched and nothing
+ * is cached yet, the gate stays OFF.
+ *
+ * The activation endpoint is dynamic: gate.json may carry a
+ * "licenseUrl"; activation posts to that URL when present.
+ */
+object LicenseGate {
+
+    private const val TAG = "LicenseGate"
+
+    const val GATE_URL = "https://mersostore.github.io/merso-translator-page/gate.json"
+
+    private val exec = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("merso", Context.MODE_PRIVATE)
+
+    /** Stable per-install device id used for license binding. */
+    fun deviceId(ctx: Context): String {
+        val sp = prefs(ctx)
+        var id = sp.getString("license_device_id", "") ?: ""
+        if (id.isBlank()) {
+            id = UUID.randomUUID().toString()
+            sp.edit().putString("license_device_id", id).apply()
+        }
+        return id
+    }
+
+    fun currentVersionCode(ctx: Context): Long {
+        return try {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode
+            else @Suppress("DEPRECATION") info.versionCode.toLong()
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun isActivated(ctx: Context): Boolean = prefs(ctx).getBoolean("gate_activated", false)
+
+    private fun cachedGateOn(ctx: Context): Boolean = prefs(ctx).getBoolean("gate_cached_on", false)
+
+    private fun cachedMinVersion(ctx: Context): Long = prefs(ctx).getLong("gate_min_version", 0L)
+
+    private fun cachedLicenseUrl(ctx: Context): String = prefs(ctx).getString("gate_license_url", "") ?: ""
+
+    /** Effective gate state from cache. Fail-open when unknown. */
+    fun gateOn(ctx: Context): Boolean {
+        return cachedGateOn(ctx) && currentVersionCode(ctx) >= cachedMinVersion(ctx)
+    }
+
+    /** True when translation flows must be blocked. */
+    fun isLocked(ctx: Context): Boolean = gateOn(ctx) && !isActivated(ctx)
+
+    /**
+     * Fetch gate.json in the background and cache it. [onChanged] runs
+     * on the main thread with the (possibly unchanged) locked state.
+     * Network failure keeps the cached state (fail-open with no cache).
+     */
+    fun refreshAsync(ctx: Context, onChanged: (locked: Boolean) -> Unit) {
+        val appCtx = ctx.applicationContext
+        exec.execute {
+            try {
+                val conn = URL(GATE_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) MersoTranslator")
+                conn.setRequestProperty("Accept", "application/json")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body.trim())
+                val on = json.optString("gate", "off").equals("on", ignoreCase = true)
+                val minV = json.optLong("minVersionCode", 0L)
+                val licenseUrl = json.optString("licenseUrl", "").trim()
+                prefs(appCtx).edit()
+                    .putBoolean("gate_cached_on", on)
+                    .putLong("gate_min_version", minV)
+                    .putString("gate_license_url", licenseUrl)
+                    .apply()
+                Log.d(TAG, "gate fetched: on=$on minVersionCode=$minV")
+            } catch (e: Exception) {
+                Log.w(TAG, "gate fetch failed, keeping cached state: $e")
+            }
+            val locked = isLocked(appCtx)
+            main.post { onChanged(locked) }
+        }
+    }
+
+    private fun sha256(s: String): String {
+        val d = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun persistActivation(ctx: Context, code: String) {
+        prefs(ctx).edit()
+            .putBoolean("gate_activated", true)
+            .putString("gate_code_hash", sha256(code.trim().uppercase()))
+            .apply()
+    }
+
+    /**
+     * Try to activate [code]. Callback on the main thread:
+     * true = activated, false = rejected/unreachable.
+     * An already-activated device is never locked out by this call.
+     */
+    fun activate(ctx: Context, code: String, onResult: (Boolean) -> Unit) {
+        val appCtx = ctx.applicationContext
+        val clean = code.trim().uppercase()
+        if (clean.isEmpty()) {
+            onResult(false)
+            return
+        }
+        val base = cachedLicenseUrl(appCtx)
+        if (base.isBlank()) {
+            // No license endpoint configured yet: activation cannot
+            // succeed. Only reachable while the gate is ON.
+            onResult(false)
+            return
+        }
+        exec.execute {
+            var ok = false
+            try {
+                val q = "action=activate&code=" + URLEncoder.encode(clean, "UTF-8") +
+                    "&device=" + URLEncoder.encode(deviceId(appCtx), "UTF-8")
+                val sep = if (base.contains("?")) "&" else "?"
+                val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "MersoTranslator-License")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body.trim())
+                ok = json.optBoolean("ok", false) || json.optBoolean("activated", false)
+            } catch (e: Exception) {
+                Log.w(TAG, "activation failed: $e")
+            }
+            if (ok) persistActivation(appCtx, clean)
+            main.post { onResult(ok) }
+        }
+    }
+}
