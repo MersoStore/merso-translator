@@ -175,11 +175,32 @@ object MqttSender {
                 }
                 if (color != null) put("color", color)
                 if (size != null) put("size", size)
+                if (hasSpeakerPrefix(en)) {
+                    put("speaker", 1)
+                    put("speakerColor", speakerColor(ctx, color))
+                }
             }.toString()
             client?.publish(topic(code, "sub"), MqttMessage(payload.toByteArray()).apply { qos = 0 })
         } catch (e: Exception) {
             Log.e(TAG, "publish failed", e)
         }
+    }
+
+    private fun hasSpeakerPrefix(en: String): Boolean {
+        val firstLine = en.trim().lineSequence().firstOrNull()?.trim().orEmpty()
+        return Regex("""^(?:\[[^\]]{1,32}\]|[A-Za-z][A-Za-z0-9 .'-]{0,31})\s*[:：]\s+\S""").containsMatchIn(firstLine)
+    }
+
+    private fun speakerColor(ctx: Context, translationColor: String?): String {
+        val sampled = translationColor?.trim().orEmpty()
+        if (sampled.length == 7 && sampled.startsWith("#")) {
+            val r = sampled.substring(1, 3).toIntOrNull(16) ?: 255
+            val g = sampled.substring(3, 5).toIntOrNull(16) ?: 255
+            val b = sampled.substring(5, 7).toIntOrNull(16) ?: 255
+            val yellowish = r > 180 && g > 140 && b < 130
+            return if (yellowish) "#7CFCFF" else "#FFC400"
+        }
+        return if (Prefs.tvColor(ctx) == "yellow") "#7CFCFF" else "#FFC400"
     }
 
     fun disconnect() {
