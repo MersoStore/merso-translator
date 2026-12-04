@@ -167,7 +167,7 @@ object TvUpdater {
             override fun onReceive(context: Context, intent: Intent) {
                 val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
                 if (id == prefs(context).getLong("download_id", -2L)) {
-                    installDownloaded(context, id)
+                    handleDownloadComplete(context, id)
                 }
             }
         }
@@ -190,7 +190,13 @@ object TvUpdater {
                 val cursor: Cursor = dm.query(DownloadManager.Query().setFilterById(id))
                 if (cursor.moveToFirst()) {
                     val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    if (status == DownloadManager.STATUS_FAILED) {
+                        val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        prefs(activity).edit().remove("download_id").apply()
+                        activity.runOnUiThread {
+                            Toast.makeText(activity, failureMessage(reason), Toast.LENGTH_LONG).show()
+                        }
+                    } else if (status == DownloadManager.STATUS_SUCCESSFUL) {
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                             AlertDialog.Builder(activity)
@@ -211,6 +217,52 @@ object TvUpdater {
         }
     }
 
+    /** Route a finished download by its real status; failures surface their reason. */
+    private fun handleDownloadComplete(ctx: Context, id: Long) {
+        try {
+            val dm = ctx.getSystemService(DownloadManager::class.java)
+            val cursor: Cursor = dm.query(DownloadManager.Query().setFilterById(id))
+            var status = -1
+            var reason = -1
+            if (cursor.moveToFirst()) {
+                status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            }
+            cursor.close()
+            when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> installDownloaded(ctx, id)
+                DownloadManager.STATUS_FAILED -> {
+                    Log.w(TAG, "update download failed, reason=$reason")
+                    prefs(ctx).edit().remove("download_id").apply()
+                    Toast.makeText(ctx, failureMessage(reason), Toast.LENGTH_LONG).show()
+                }
+                else -> Log.w(TAG, "download complete with status=$status reason=$reason")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "download status check failed", e)
+            Toast.makeText(
+                ctx,
+                "مش قادر أقرأ حالة تحميل التحديث\nCouldn't read the update download status",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun failureMessage(reason: Int): String {
+        val label = when (reason) {
+            DownloadManager.ERROR_INSUFFICIENT_SPACE -> "مفيش مساحة كفاية / not enough space"
+            DownloadManager.ERROR_DEVICE_NOT_FOUND -> "التخزين مش متاح / storage not available"
+            DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "الملف موجود أصلًا / file already exists"
+            DownloadManager.ERROR_CANNOT_RESUME -> "التحميل مش قادر يكمل / cannot resume"
+            DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "تحويلات كتير من السيرفر / too many redirects"
+            DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "رد غير متوقع من السيرفر / unexpected server reply"
+            DownloadManager.ERROR_HTTP_DATA_ERROR -> "خطأ في بيانات التحميل / download data error"
+            DownloadManager.ERROR_FILE_ERROR -> "خطأ في كتابة الملف / file write error"
+            else -> "سبب غير معروف / unknown reason"
+        }
+        return "تحميل التحديث فشل: $label (كود $reason)\nUpdate download failed: $label (code $reason)"
+    }
+
     private fun installDownloaded(ctx: Context, id: Long) {
         try {
             if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
@@ -227,7 +279,16 @@ object TvUpdater {
                 return
             }
             val dm = ctx.getSystemService(DownloadManager::class.java)
-            val uri = dm.getUriForDownloadedFile(id) ?: return
+            val uri = dm.getUriForDownloadedFile(id)
+            if (uri == null) {
+                Log.w(TAG, "downloaded update file missing for id=$id")
+                Toast.makeText(
+                    ctx,
+                    "ملف التحديث مش موجود، جرّب التحميل تاني\nUpdate file not found, try downloading again",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
