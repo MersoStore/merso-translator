@@ -1,7 +1,9 @@
 package com.merso.gametranslate
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
+import android.provider.Settings
 import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
@@ -9,6 +11,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -32,19 +36,36 @@ object LicenseGate {
 
     const val GATE_URL = "https://mersostore.github.io/merso-translator-page/gate.json"
 
+    /** First paid version: from here on the app works only after activation. */
+    private const val PAID_MIN_VERSION_CODE = 81L
+
+    /** Fallback activation endpoint if gate.json has not been cached yet. */
+    private const val DEFAULT_LICENSE_URL = "https://script.google.com/macros/s/AKfycbyYJMi-tVbPre4eIyGVnXNP24mseuGC-iWVfvIIHPSI3-zqixq7A7d6QA4Yfbl-hxKbqw/exec"
+
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("merso", Context.MODE_PRIVATE)
 
-    /** Stable per-install device id used for license binding. */
+    /** Stable device id used for license binding; survives uninstall/reinstall. */
     fun deviceId(ctx: Context): String {
         val sp = prefs(ctx)
-        var id = sp.getString("license_device_id", "") ?: ""
-        if (id.isBlank()) {
-            id = UUID.randomUUID().toString()
-            sp.edit().putString("license_device_id", id).apply()
+        val stored = sp.getString("license_device_id", "") ?: ""
+        // Keep the legacy per-install id for devices already activated with it.
+        if (stored.isNotBlank() && sp.getBoolean("gate_activated", false)) return stored
+        val androidId = try {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+        } catch (_: Exception) {
+            ""
         }
+        val id = if (androidId.isNotBlank() && androidId != "9774d56d682e549c") {
+            "aid-" + sha256(androidId + "|" + ctx.packageName)
+        } else if (stored.isNotBlank()) {
+            stored
+        } else {
+            UUID.randomUUID().toString()
+        }
+        if (id != stored) sp.edit().putString("license_device_id", id).apply()
         return id
     }
 
@@ -56,6 +77,27 @@ object LicenseGate {
         } catch (_: Exception) {
             0L
         }
+    }
+
+    private fun deviceInfo(ctx: Context): JSONObject {
+        val info = try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        } catch (_: Exception) {
+            null
+        }
+        return JSONObject()
+            .put("manufacturer", Build.MANUFACTURER ?: "")
+            .put("brand", Build.BRAND ?: "")
+            .put("model", Build.MODEL ?: "")
+            .put("device", Build.DEVICE ?: "")
+            .put("product", Build.PRODUCT ?: "")
+            .put("hardware", Build.HARDWARE ?: "")
+            .put("android", Build.VERSION.RELEASE ?: "")
+            .put("sdk", Build.VERSION.SDK_INT)
+            .put("appVersionName", info?.versionName ?: "")
+            .put("appVersionCode", currentVersionCode(ctx))
+            .put("locale", Locale.getDefault().toLanguageTag())
+            .put("timezone", TimeZone.getDefault().id ?: "")
     }
 
     fun isActivated(ctx: Context): Boolean = prefs(ctx).getBoolean("gate_activated", false)
@@ -72,7 +114,10 @@ object LicenseGate {
     }
 
     /** True when translation flows must be blocked. */
-    fun isLocked(ctx: Context): Boolean = gateOn(ctx) && !isActivated(ctx)
+    fun isLocked(ctx: Context): Boolean {
+        if (isActivated(ctx)) return false
+        return gateOn(ctx) || currentVersionCode(ctx) >= PAID_MIN_VERSION_CODE
+    }
 
     /**
      * Fetch gate.json in the background and cache it. [onChanged] runs
@@ -133,18 +178,13 @@ object LicenseGate {
             onResult(false)
             return
         }
-        val base = cachedLicenseUrl(appCtx)
-        if (base.isBlank()) {
-            // No license endpoint configured yet: activation cannot
-            // succeed. Only reachable while the gate is ON.
-            onResult(false)
-            return
-        }
+        val base = cachedLicenseUrl(appCtx).ifBlank { DEFAULT_LICENSE_URL }
         exec.execute {
             var ok = false
             try {
                 val q = "action=activate&code=" + URLEncoder.encode(clean, "UTF-8") +
-                    "&device=" + URLEncoder.encode(deviceId(appCtx), "UTF-8")
+                    "&device=" + URLEncoder.encode(deviceId(appCtx), "UTF-8") +
+                    "&info=" + URLEncoder.encode(deviceInfo(appCtx).toString(), "UTF-8")
                 val sep = if (base.contains("?")) "&" else "?"
                 val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
