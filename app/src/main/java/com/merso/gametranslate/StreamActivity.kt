@@ -108,21 +108,28 @@ class StreamActivity : Activity() {
             existing.attach(texture)
             StreamHolder.handedOff = false
             status.text = Str.p("متصل ✓ الترجمة شغالة", "Connected ✓ translation running")
+        } else if (LicenseGate.isLocked(this)) {
+            status.text = Str.p("التفعيل مطلوب عشان البث يشتغل", "Activation is required before the stream can start")
+            ActivationUi.showActivationDialog(this) { startController() }
         } else {
-            controller = StreamController(
-                this, texture,
-                onStatus = { status.text = it },
-                onCaption = { caption.text = it },
-                onDebug = { debug.text = it },
-                onLoginPin = { incorrect, submit -> askLoginPin(incorrect, submit) }
-            )
-            StreamHolder.controller = controller
-            controller?.start()
+            startController()
         }
 
         if (intent.getBooleanExtra("autoPip", false)) {
             main.postDelayed({ enterPip() }, 1500)
         }
+    }
+
+    private fun startController() {
+        controller = StreamController(
+            this, texture,
+            onStatus = { status.text = it },
+            onCaption = { caption.text = it },
+            onDebug = { debug.text = it },
+            onLoginPin = { incorrect, submit -> askLoginPin(incorrect, submit) }
+        )
+        StreamHolder.controller = controller
+        controller?.start()
     }
 
     private fun askLoginPin(incorrect: Boolean, submit: (String) -> Unit) {
