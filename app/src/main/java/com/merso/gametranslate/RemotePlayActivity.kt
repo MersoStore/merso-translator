@@ -202,6 +202,13 @@ class RemotePlayActivity : Activity() {
         c3.addView(Ui.bodyText(this, Str.p("دوس بدء البث، والصورة هتظهر هنا والترجمة هتتبعت للتلفزيون على طول", "Tap Start Stream; the picture appears here and translations go straight to the TV")))
         c3.addView(Ui.primaryButton(this, Str.p("بدء البث", "Start Stream")).apply {
             setOnClickListener {
+                if (!ActivationUi.requireActivation(this@RemotePlayActivity) {
+                        if (Prefs.code(this@RemotePlayActivity).length < 4) {
+                            Toast.makeText(this@RemotePlayActivity, Str.p("ارجع وحط كود ربط التلفزيون الأول", "Go back and enter the TV pairing code first"), Toast.LENGTH_LONG).show()
+                        } else {
+                            startEmbeddedStream()
+                        }
+                    }) return@setOnClickListener
                 if (Prefs.code(this@RemotePlayActivity).length < 4) {
                     Toast.makeText(this@RemotePlayActivity, Str.p("ارجع وحط كود ربط التلفزيون الأول", "Go back and enter the TV pairing code first"), Toast.LENGTH_LONG).show()
                 } else {
@@ -352,7 +359,7 @@ class RemotePlayActivity : Activity() {
         })
         bar.addView(tabItem("🎬", Str.p("شرح الاستخدام", "How to Use"), false, null) { goToTab(3) })
         bar.addView(tabItem("✈️", Str.p("تليجرام", "Telegram"), false, null) { goToTab(4) })
-        bar.addView(tabItem("❤", Str.p("دعم", "Support"), false, null) { goToTab(5) })
+        bar.addView(tabItem("🔑", Str.p("تفعيل", "Activation"), false, null) { goToTab(5) })
         hideInPip.add(bar)
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
