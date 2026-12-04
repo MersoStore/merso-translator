@@ -246,6 +246,20 @@ else { document.getElementById('inputs').style.display = 'none'; }
     }
     return caps[box];
   }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
+  }
+  function renderCaptionText(el, msg){
+    if (msg.speaker && msg.speakerColor) {
+      var ar = String(msg.ar || '');
+      var idx = ar.search(/[:：]/);
+      if (idx > 0 && idx <= 40) {
+        el.innerHTML = '<span style="color:' + msg.speakerColor + '">' + escapeHtml(ar.slice(0, idx + 1)) + '</span>' + escapeHtml(ar.slice(idx + 1));
+        return;
+      }
+    }
+    el.textContent = msg.ar;
+  }
   if (typeof mqtt === 'undefined') { statusEl.textContent = '%SCRIPT%'; return; }
   var BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   var brokerIdx = 0;
@@ -304,7 +318,7 @@ else { document.getElementById('inputs').style.display = 'none'; }
         var x = (typeof msg.x === 'number') ? msg.x : 0.5;
         var y = (typeof msg.y === 'number') ? msg.y : 0.9;
         var el = getCap(box);
-        el.textContent = msg.ar;
+        renderCaptionText(el, msg);
         if (msg.size && SIZES[msg.size]) { el.dataset.sizeName = msg.size; el.style.fontSize = scaled(msg.size); }
         else { el.dataset.sizeName = ''; el.style.fontSize = curStyle.fontSize; }
         if (msg.color) { el.style.color = msg.color; el.dataset.custom = '1'; }
