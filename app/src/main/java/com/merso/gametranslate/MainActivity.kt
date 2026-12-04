@@ -325,25 +325,17 @@ class MainActivity : Activity() {
         // ---------- Telegram tab ----------
         val tgRoot = Ui.screenRoot(this)
         tgRoot.setPadding(dp(18), dp(24), dp(18), dp(110))
-        tgRoot.addView(Ui.header(this, Str.p("✈️ تليجرام", "✈️ Telegram"), Str.p("تابعنا واتكلم معانا", "Follow us and chat with us")))
+        tgRoot.addView(Ui.header(this, Str.p("✈️ تليجرام", "✈️ Telegram"), Str.p("للمشاكل والاقتراحات", "For problems and suggestions")))
         val tgCard = Ui.card(this)
-        tgCard.addView(Ui.cardTitle(this, Str.p("روابط التليجرام", "Telegram Links")))
-        tgCard.addView(Ui.primaryButton(this, Str.p("دخول قناة التليجرام", "Join Telegram Channel")).apply {
+        tgCard.addView(Ui.cardTitle(this, Str.p("شات التليجرام للمشاكل والاقتراحات", "Telegram Chat for Problems and Suggestions")))
+        tgCard.addView(Ui.primaryButton(this, Str.p("شات التليجرام للمشاكل والاقتراحات", "Telegram Chat for Problems and Suggestions")).apply {
             setOnClickListener {
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/mersogaming1")))
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/mersotranslator")))
                 } catch (_: Exception) {}
             }
         })
-        tgCard.addView(Ui.bodyText(this, Str.p("أخبار وتحديثات القناة والتطبيق أول بأول", "Channel and app news and updates as they happen"), 14f, Ui.MUTED))
-        tgCard.addView(Ui.primaryButton(this, Str.p("دخول شات التليجرام", "Join Telegram Chat")).apply {
-            setOnClickListener {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/mersogamingchat")))
-                } catch (_: Exception) {}
-            }
-        })
-        tgCard.addView(Ui.bodyText(this, Str.p("نقاش ومساعدة مع باقي المتابعين", "Discussion and help with other followers"), 14f, Ui.MUTED))
+        tgCard.addView(Ui.bodyText(this, Str.p("للمشترين وأي مشكلة أو اقتراح يخص التطبيق", "For buyers and any app problem or suggestion"), 14f, Ui.MUTED))
         tgRoot.addView(tgCard)
         telegramScroll = ScrollView(this).apply {
             addView(tgRoot)
@@ -351,32 +343,50 @@ class MainActivity : Activity() {
         }
         frame.addView(telegramScroll)
 
-        // ---------- Support tab ----------
+        // ---------- Activation tab ----------
         val supRoot = Ui.screenRoot(this)
         supRoot.setPadding(dp(18), dp(24), dp(18), dp(110))
-        supRoot.addView(Ui.header(this, Str.p("❤ دعم المطوّر", "❤ Support the Developer"), Str.p("التطبيق مجاني وهيضل مجاني", "The app is free and will stay free")))
+        supRoot.addView(Ui.header(this, Str.p("🔑 تفعيل التطبيق", "🔑 Activate the App"), Str.p("التفعيل مرة واحدة مدى الحياة", "One-time lifetime activation")))
         val supCard = Ui.card(this)
-        supCard.addView(Ui.cardTitle(this, Str.p("ادعم استمرار التطبيق", "Support the app")))
+        supCard.addView(Ui.cardTitle(this, Str.p("بوت التفعيل", "Activation Bot")))
         supCard.addView(Ui.bodyText(this, Str.p(
-            "Merso Translator مجاني بالكامل ومن غير اشتراك، وهيضل كده. لو التطبيق عجبك وساعدك تلعب بالعربي، دعمك بيساعدنا نكمل تطويره ونضيف مميزات جديدة. شكرًا ليك ❤",
-            "Merso Translator is completely free with no subscription, and it will stay that way. If the app helped you play in Arabic, your support helps us keep developing it and adding new features. Thank you ❤"
+            "Merso Translator بيشتغل بتفعيل مرة واحدة مدى الحياة. اشتري كود التفعيل من بوت التفعيل على تليجرام، وبعد تأكيد الدفع هيوصلك الكود هناك.",
+            "Merso Translator works with a one-time lifetime activation. Buy your activation code from the activation bot on Telegram, and after your payment is confirmed the code will be sent to you there."
         ), 15f, Ui.TEXT))
-        supCard.addView(Ui.primaryButton(this, Str.p("❤ صفحة الدعم", "❤ Support Page")).apply {
+        supCard.addView(Ui.primaryButton(this, Str.p("فتح بوت التفعيل", "Open Activation Bot")).apply {
             setOnClickListener {
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://creators.sa/mersogaming")))
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/MersoTranslatorBot")))
                 } catch (_: Exception) {}
             }
         })
-        supCard.addView(Ui.bodyText(this, Str.p("ادعم بمبلغ بسيط من صفحة الدعم", "Support with a small amount via the support page"), 14f, Ui.MUTED))
-        supCard.addView(Ui.primaryButton(this, Str.p("الاشتراك في القناة", "Subscribe to the Channel")).apply {
+        supCard.addView(Ui.bodyText(this, Str.p("بعد ما يوصلك الكود، دخّله هنا عشان تفعّل التطبيق على الجهاز ده.", "Once you receive the code, enter it here to activate the app on this device."), 14f, Ui.MUTED))
+        val activationCodeInput = Ui.inputField(this, Str.p("كود التفعيل", "Activation code"), number = false)
+        supCard.addView(activationCodeInput)
+        val activationStatus = Ui.bodyText(this, Str.p(
+            if (LicenseGate.isActivated(this)) "التطبيق مفعّل على الجهاز ده ✅" else "",
+            if (LicenseGate.isActivated(this)) "The app is activated on this device ✅" else ""
+        ), 14f, Ui.MUTED)
+        supCard.addView(Ui.primaryButton(this, Str.p("تفعيل", "Activate")).apply {
             setOnClickListener {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/@mersostore?sub_confirmation=1")))
-                } catch (_: Exception) {}
+                val code = activationCodeInput.text.toString()
+                if (code.isBlank()) {
+                    activationStatus.text = Str.p("دخّل كود التفعيل الأول", "Enter your activation code first")
+                    return@setOnClickListener
+                }
+                activationStatus.text = Str.p("جاري التفعيل...", "Activating...")
+                LicenseGate.refreshAsync(this@MainActivity) {
+                    LicenseGate.activate(this@MainActivity, code) { ok ->
+                        activationStatus.text = if (ok) {
+                            Str.p("تم التفعيل ✅", "Activated ✅")
+                        } else {
+                            Str.p("الكود غير صحيح أو مفيش اتصال، حاول تاني", "Invalid code or no connection, please try again")
+                        }
+                    }
+                }
             }
         })
-        supCard.addView(Ui.bodyText(this, Str.p("اشتراكك في القناة دعم كبير ومجاني", "Subscribing is a big, free way to support"), 14f, Ui.MUTED))
+        supCard.addView(activationStatus)
         supRoot.addView(supCard)
         supportScroll = ScrollView(this).apply {
             addView(supRoot)
@@ -508,13 +518,13 @@ class MainActivity : Activity() {
             setOnClickListener { selectTab(5) }
         }
         val supIcon = TextView(this).apply {
-            text = "❤"
+            text = "🔑"
             textSize = 18f
             setTextColor(Color.parseColor("#FF2E4D"))
             gravity = Gravity.CENTER
         }
         val supLabel = TextView(this).apply {
-            text = Str.p("دعم", "Support")
+            text = Str.p("تفعيل", "Activation")
             textSize = 11f
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, 0)
