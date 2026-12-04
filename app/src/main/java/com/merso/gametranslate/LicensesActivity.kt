@@ -28,8 +28,8 @@ class LicensesActivity : Activity() {
         val about = Ui.card(this)
         about.addView(Ui.cardTitle(this, Str.p("عن التطبيق", "About the app")))
         about.addView(Ui.bodyText(this, Str.p(
-            "تطبيق مجاني من قناة Merso Gaming (@mersostore) لترجمة كلام الألعاب الإنجليزي للعربي على الشاشة أثناء اللعب.\n\nالتطبيق مش تابع لشركة Sony.",
-            "A free app from the Merso Gaming channel (@mersostore) that translates English game text to Arabic on screen while you play.\n\nThis app is not affiliated with Sony."
+            "تطبيق من قناة Merso Gaming (@mersostore) لترجمة كلام الألعاب الإنجليزي للعربي على الشاشة أثناء اللعب.\n\nالتطبيق مش تابع لشركة Sony.",
+            "An app from the Merso Gaming channel (@mersostore) that translates English game text to Arabic on screen while you play.\n\nThis app is not affiliated with Sony."
         ), 15f, Ui.TEXT))
         about.addView(linkButton(Str.p("سورس التطبيق على GitHub", "App source on GitHub"), "https://github.com/MersoStore/merso-translator"))
         root.addView(about)
@@ -72,8 +72,8 @@ class LicensesActivity : Activity() {
         val notes = Ui.card(this)
         notes.addView(Ui.cardTitle(this, Str.p("ملحوظات", "Notes")))
         notes.addView(Ui.bodyText(this, Str.p(
-            "• تسجيل دخول سوني بيتم في صفحة سوني الرسمية جوه التطبيق، والتطبيق مش بيخزن كلمة السر.\n• الترجمة بتتم بخدمات ترجمة مجانية على النت، فممكن تبقى بطيئة أو تقف مؤقتًا لو الخدمة وصلت لحدها.",
-            "• Sony sign-in happens on Sony's official page inside the app; the app does not store your password.\n• Translation uses free online services, so it may be slow or pause temporarily if a service hits its limit."
+            "• تسجيل دخول سوني بيتم في صفحة سوني الرسمية جوه التطبيق، والتطبيق مش بيخزن كلمة السر.\n• الترجمة بتتم بخدمات ترجمة على النت، فممكن تبقى بطيئة أو تقف مؤقتًا لو الخدمة وصلت لحدها.",
+            "• Sony sign-in happens on Sony's official page inside the app; the app does not store your password.\n• Translation uses online services, so it may be slow or pause temporarily if a service hits its limit."
         ), 14f, Ui.SUB))
         root.addView(notes)
 
