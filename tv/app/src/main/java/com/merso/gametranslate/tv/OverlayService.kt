@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -207,10 +210,10 @@ class OverlayService : Service() {
         }
     }
 
-    private fun showCaption(ar: String, box: Int, x: Float, y: Float, colorHex: String?, size: String? = null) {
+    private fun showCaption(ar: String, box: Int, x: Float, y: Float, colorHex: String?, size: String? = null, speaker: Boolean = false, speakerColorHex: String? = null) {
         main.post {
             val tv = getCaptionView(box)
-            tv.text = ar
+            tv.text = captionText(ar, speaker, speakerColorHex)
             if (size != null) {
                 customSizeByBox[box] = when (size) {
                     "XS" -> 12f
@@ -247,6 +250,19 @@ class OverlayService : Service() {
             val r = Runnable { tv.visibility = View.GONE }
             hideRunnables[box] = r
             main.postDelayed(r, readMs)
+        }
+    }
+
+    private fun captionText(ar: String, speaker: Boolean, speakerColorHex: String?): CharSequence {
+        if (!speaker || speakerColorHex.isNullOrBlank()) return ar
+        val idx = ar.indexOfFirst { it == ':' || it == '：' }
+        if (idx <= 0 || idx > 40) return ar
+        return try {
+            SpannableString(ar).apply {
+                setSpan(ForegroundColorSpan(Color.parseColor(speakerColorHex)), 0, idx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } catch (_: Exception) {
+            ar
         }
     }
 
@@ -313,7 +329,9 @@ class OverlayService : Service() {
                                                 val y = if (msg.has("y")) msg.getDouble("y").toFloat() else 0.9f
                                                 val color = msg.optString("color").ifBlank { null }
                                                 val size = msg.optString("size").ifBlank { null }
-                                                showCaption(ar, box, x, y, color, size)
+                                                val speaker = msg.optInt("speaker") == 1
+                                                val speakerColor = msg.optString("speakerColor").ifBlank { null }
+                                                showCaption(ar, box, x, y, color, size, speaker, speakerColor)
                                             }
                                         }
                                     }
