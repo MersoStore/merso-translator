@@ -16,9 +16,9 @@ class ModeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // License gate (bridge update): refresh remote state; if the
-        // gate flips ON for a non-activated device, swap to the lock
-        // screen. Fail-open when the config is unreachable.
+        // Paid versions require activation before any app feature can
+        // be used. Refresh the remote license config and block entry
+        // until this device is activated.
         LicenseGate.refreshAsync(this) { locked ->
             if (locked && !isFinishing && !isDestroyed) showActivationScreen()
         }
@@ -146,6 +146,13 @@ class ModeActivity : Activity() {
         ).apply { gravity = Gravity.CENTER })
 
         val card = Ui.card(this)
+        card.addView(Ui.primaryButton(this, Str.p("فتح بوت التفعيل", "Open Activation Bot")).apply {
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/MersoTranslatorBot")))
+                } catch (_: Exception) {}
+            }
+        })
         val codeInput = Ui.inputField(this, Str.p("كود التفعيل", "Activation code"), number = false).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
@@ -187,6 +194,7 @@ class ModeActivity : Activity() {
     }
 
     private fun openCamera() {
+        if (!ActivationUi.requireActivation(this) { openCamera() }) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 21)
         } else {
