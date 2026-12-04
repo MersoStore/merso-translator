@@ -203,7 +203,7 @@ object GuideUi {
             14f, Ui.SUB
         ))
         parent.addView(stepRow(ctx, 1, Str.p("ضيف مستخدم جديد على الـPS5 (من صورة البروفايل في الشاشة الرئيسية: تبديل المستخدم ← إضافة مستخدم)", "Add a new user on the PS5 (from your profile picture on the home screen: Switch User → Add User)")))
-        parent.addView(stepRow(ctx, 2, Str.p("سجّل دخول للمستخدم ده بحساب PSN. لو معندكش حساب إضافي، اعمله مجانًا؛ مش محتاج PS Plus", "Sign this user in to a PSN account. If you don't have a spare one, create it for free; PS Plus is not needed")))
+        parent.addView(stepRow(ctx, 2, Str.p("سجّل دخول للمستخدم ده بحساب PSN. لو معندكش حساب إضافي، اعمل حساب جديد؛ مش محتاج PS Plus", "Sign this user in to a PSN account. If you don't have a spare one, create a new one; PS Plus is not needed")))
         parent.addView(stepRow(ctx, 3, Str.p("هتستخدم الحساب الثانوي ده في تسجيل دخول PSN على الموبايل كمان", "You'll use this second account for the PSN sign-in on the phone too")))
 
         parent.addView(ps5SectionTitle(ctx, Str.p("٢) تشغيل Remote Play", "2) Turn On Remote Play")))
