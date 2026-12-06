@@ -47,27 +47,29 @@ object LicenseGate {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("merso", Context.MODE_PRIVATE)
 
-    /** Stable device id used for license binding; survives uninstall/reinstall. */
-    fun deviceId(ctx: Context): String {
-        val sp = prefs(ctx)
-        val stored = sp.getString("license_device_id", "") ?: ""
-        // Keep the legacy per-install id for devices already activated with it.
-        if (stored.isNotBlank() && sp.getBoolean("gate_activated", false)) return stored
+    /** Hardware-derived stable id (ANDROID_ID hash); null when unavailable. */
+    private fun androidAid(ctx: Context): String? {
         val androidId = try {
             Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
         } catch (_: Exception) {
             ""
         }
-        val id = if (androidId.isNotBlank() && androidId != "9774d56d682e549c") {
-            "aid-" + sha256(androidId + "|" + ctx.packageName)
-        } else if (stored.isNotBlank()) {
-            stored
-        } else {
-            UUID.randomUUID().toString()
-        }
-        if (id != stored) sp.edit().putString("license_device_id", id).apply()
+        if (androidId.isBlank() || androidId == "9774d56d682e549c") return null
+        return "aid-" + sha256(androidId + "|" + ctx.packageName)
+    }
+
+    /** Stable device id used for license binding; survives uninstall/reinstall. */
+    fun stableDeviceId(ctx: Context): String {
+        androidAid(ctx)?.let { return it }
+        val sp = prefs(ctx)
+        val stored = sp.getString("license_device_id", "") ?: ""
+        if (stored.isNotBlank()) return stored
+        val id = UUID.randomUUID().toString()
+        sp.edit().putString("license_device_id", id).apply()
         return id
     }
+
+    fun deviceId(ctx: Context): String = stableDeviceId(ctx)
 
     fun currentVersionCode(ctx: Context): Long {
         return try {
@@ -100,7 +102,18 @@ object LicenseGate {
             .put("timezone", TimeZone.getDefault().id ?: "")
     }
 
-    fun isActivated(ctx: Context): Boolean = prefs(ctx).getBoolean("gate_activated", false)
+    /**
+     * Activation counts only when it is bound to THIS device. A copied
+     * preferences file from another phone carries a different bound id
+     * and is rejected here.
+     */
+    fun isActivated(ctx: Context): Boolean {
+        val sp = prefs(ctx)
+        if (!sp.getBoolean("gate_activated", false)) return false
+        if ((sp.getString("gate_code_hash", "") ?: "").isBlank()) return false
+        val bound = sp.getString("gate_activation_device_id", "") ?: ""
+        return bound.isNotBlank() && bound == stableDeviceId(ctx)
+    }
 
     private fun cachedGateOn(ctx: Context): Boolean = prefs(ctx).getBoolean("gate_cached_on", false)
 
@@ -159,11 +172,85 @@ object LicenseGate {
         return d.joinToString("") { "%02x".format(it) }
     }
 
-    private fun persistActivation(ctx: Context, code: String) {
+    private fun persistActivation(ctx: Context, code: String, deviceUsed: String) {
         prefs(ctx).edit()
             .putBoolean("gate_activated", true)
             .putString("gate_code_hash", sha256(code.trim().uppercase()))
+            .putString("gate_activation_device_id", deviceUsed)
+            .putString("license_device_id", deviceUsed)
+            .putLong("gate_last_check", System.currentTimeMillis())
             .apply()
+    }
+
+    private fun clearActivation(ctx: Context) {
+        prefs(ctx).edit()
+            .putBoolean("gate_activated", false)
+            .remove("gate_code_hash")
+            .remove("gate_activation_device_id")
+            .remove("gate_last_check")
+            .apply()
+    }
+
+    /**
+     * Re-check the stored activation against the license server using
+     * the code hash (the code itself is never stored). A code bound to
+     * a legacy per-install id is rebound to the stable device id.
+     * Network failure keeps the local state; an explicit server
+     * rejection (revoked / invalid / bound elsewhere) clears it.
+     * Callback receives the locked state on the main thread.
+     */
+    fun revalidateAsync(ctx: Context, onDone: (locked: Boolean) -> Unit) {
+        val appCtx = ctx.applicationContext
+        val sp = prefs(appCtx)
+        val hash = sp.getString("gate_code_hash", "") ?: ""
+        if (!sp.getBoolean("gate_activated", false) || hash.isBlank()) {
+            onDone(isLocked(appCtx))
+            return
+        }
+        val lastCheck = sp.getLong("gate_last_check", 0L)
+        if (isActivated(appCtx) && System.currentTimeMillis() - lastCheck < 24L * 60 * 60 * 1000) {
+            onDone(false)
+            return
+        }
+        val base = cachedLicenseUrl(appCtx).ifBlank { DEFAULT_LICENSE_URL }
+        val stable = stableDeviceId(appCtx)
+        val legacy = sp.getString("license_device_id", "") ?: ""
+        exec.execute {
+            var explicitReject = false
+            var serverOk = false
+            try {
+                val q = "action=checkhash&hash=" + URLEncoder.encode(hash, "UTF-8") +
+                    "&device=" + URLEncoder.encode(stable, "UTF-8") +
+                    "&legacyDevice=" + URLEncoder.encode(legacy, "UTF-8") +
+                    "&info=" + URLEncoder.encode(deviceInfo(appCtx).toString(), "UTF-8")
+                val sep = if (base.contains("?")) "&" else "?"
+                val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "MersoTranslator-License")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body.trim())
+                serverOk = json.optBoolean("ok", false)
+                val reason = json.optString("reason", "")
+                explicitReject = !serverOk && (reason == "revoked" || reason == "invalid" || reason == "used")
+            } catch (e: Exception) {
+                Log.w(TAG, "revalidation failed, keeping local state: $e")
+            }
+            if (serverOk) {
+                prefs(appCtx).edit()
+                    .putBoolean("gate_activated", true)
+                    .putString("gate_activation_device_id", stable)
+                    .putString("license_device_id", stable)
+                    .putLong("gate_last_check", System.currentTimeMillis())
+                    .apply()
+            } else if (explicitReject) {
+                clearActivation(appCtx)
+            }
+            val locked = isLocked(appCtx)
+            main.post { onDone(locked) }
+        }
     }
 
     /**
@@ -179,11 +266,12 @@ object LicenseGate {
             return
         }
         val base = cachedLicenseUrl(appCtx).ifBlank { DEFAULT_LICENSE_URL }
+        val deviceUsed = stableDeviceId(appCtx)
         exec.execute {
             var ok = false
             try {
                 val q = "action=activate&code=" + URLEncoder.encode(clean, "UTF-8") +
-                    "&device=" + URLEncoder.encode(deviceId(appCtx), "UTF-8") +
+                    "&device=" + URLEncoder.encode(deviceUsed, "UTF-8") +
                     "&info=" + URLEncoder.encode(deviceInfo(appCtx).toString(), "UTF-8")
                 val sep = if (base.contains("?")) "&" else "?"
                 val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
@@ -198,7 +286,7 @@ object LicenseGate {
             } catch (e: Exception) {
                 Log.w(TAG, "activation failed: $e")
             }
-            if (ok) persistActivation(appCtx, clean)
+            if (ok) persistActivation(appCtx, clean, deviceUsed)
             main.post { onResult(ok) }
         }
     }
