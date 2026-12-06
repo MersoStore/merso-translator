@@ -13,14 +13,22 @@ import com.merso.gametranslate.Ui.dp
 
 class ModeActivity : Activity() {
 
+    private var activationShown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Paid versions require activation before any app feature can
-        // be used. Refresh the remote license config and block entry
+        // be used. Refresh the remote license config, re-check the
+        // stored activation with the license server, and block entry
         // until this device is activated.
         LicenseGate.refreshAsync(this) { locked ->
             if (locked && !isFinishing && !isDestroyed) showActivationScreen()
+        }
+        LicenseGate.revalidateAsync(this) { locked ->
+            if (isFinishing || isDestroyed) return@revalidateAsync
+            if (!locked && activationShown) recreate()
+            else if (locked && !activationShown) showActivationScreen()
         }
         if (LicenseGate.isLocked(this)) {
             showActivationScreen()
@@ -115,6 +123,7 @@ class ModeActivity : Activity() {
 
     /** Blocking activation screen shown while the license gate is ON. */
     private fun showActivationScreen() {
+        activationShown = true
         val root = Ui.screenRoot(this)
         root.gravity = Gravity.CENTER_HORIZONTAL
 
