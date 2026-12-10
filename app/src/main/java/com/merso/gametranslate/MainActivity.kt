@@ -363,10 +363,11 @@ class MainActivity : Activity() {
         supCard.addView(Ui.bodyText(this, Str.p("بعد ما يوصلك الكود، دخّله هنا عشان تفعّل التطبيق على الجهاز ده.", "Once you receive the code, enter it here to activate the app on this device."), 14f, Ui.MUTED))
         val activationCodeInput = Ui.inputField(this, Str.p("كود التفعيل", "Activation code"), number = false)
         supCard.addView(activationCodeInput)
-        val activationStatus = Ui.bodyText(this, Str.p(
-            if (LicenseGate.isActivated(this)) "التطبيق مفعّل على الجهاز ده ✅" else "",
-            if (LicenseGate.isActivated(this)) "The app is activated on this device ✅" else ""
-        ), 14f, Ui.MUTED)
+        val activationStatus = Ui.bodyText(this, when {
+            LicenseGate.isActivated(this) -> Str.p("التطبيق مفعّل على الجهاز ده ✅", "The app is activated on this device ✅")
+            LicenseGate.isTrialActive(this) -> Str.p("🎁 فترة تجريبية مجانية — " + LicenseGate.trialRemainingText(this), "🎁 Free trial — " + LicenseGate.trialRemainingText(this))
+            else -> ""
+        }, 14f, Ui.MUTED)
         supCard.addView(Ui.primaryButton(this, Str.p("تفعيل", "Activate")).apply {
             setOnClickListener {
                 val code = activationCodeInput.text.toString()
