@@ -126,9 +126,41 @@ object LicenseGate {
         return cachedGateOn(ctx) && currentVersionCode(ctx) >= cachedMinVersion(ctx)
     }
 
+    /** 1-day free trial: 24h of full use from first launch (server-side). */
+    const val TRIAL_MS = 24L * 60 * 60 * 1000
+
+    /** Remaining trial time in ms, computed from the last server check. */
+    fun trialRemainingMs(ctx: Context): Long {
+        val sp = prefs(ctx)
+        val remaining = sp.getLong("trial_remaining_ms", 0L)
+        val checkedAt = sp.getLong("trial_checked_at", 0L)
+        if (remaining <= 0L || checkedAt <= 0L) return 0L
+        return (remaining - (System.currentTimeMillis() - checkedAt)).coerceAtLeast(0L)
+    }
+
+    /** True when a trial was checked before and has since run out. */
+    fun trialExpired(ctx: Context): Boolean {
+        val sp = prefs(ctx)
+        return sp.getLong("trial_checked_at", 0L) > 0L && trialRemainingMs(ctx) <= 0L
+    }
+
+    fun isTrialActive(ctx: Context): Boolean = trialRemainingMs(ctx) > 0L
+
+    /** Human-readable remaining trial time, e.g. "5 ساعة و 12 دقيقة". */
+    fun trialRemainingText(ctx: Context): String {
+        val ms = trialRemainingMs(ctx)
+        val hours = ms / 3600000L
+        val mins = (ms % 3600000L) / 60000L
+        return if (hours > 0) Str.p(
+            "متبقّي $hours ساعة و $mins دقيقة",
+            "$hours h $mins m left"
+        ) else Str.p("متبقّي $mins دقيقة", "$mins m left")
+    }
+
     /** True when translation flows must be blocked. */
     fun isLocked(ctx: Context): Boolean {
         if (isActivated(ctx)) return false
+        if (isTrialActive(ctx)) return false
         return gateOn(ctx) || currentVersionCode(ctx) >= PAID_MIN_VERSION_CODE
     }
 
@@ -250,6 +282,50 @@ object LicenseGate {
             }
             val locked = isLocked(appCtx)
             main.post { onDone(locked) }
+        }
+    }
+
+    /**
+     * Check the 1-day trial with the license server. The server records
+     * the first-seen time per stable device id, so uninstall/reinstall
+     * cannot restart the trial. On network failure the cached result is
+     * kept; with no cache the trial stays inactive (fail-closed, same as
+     * the paid gate). Callback receives the trial state on the main thread.
+     */
+    fun checkTrialAsync(ctx: Context, onDone: (trialActive: Boolean) -> Unit) {
+        val appCtx = ctx.applicationContext
+        if (isActivated(appCtx)) {
+            onDone(false)
+            return
+        }
+        val base = cachedLicenseUrl(appCtx).ifBlank { DEFAULT_LICENSE_URL }
+        val device = stableDeviceId(appCtx)
+        exec.execute {
+            var active = isTrialActive(appCtx)
+            try {
+                val q = "action=trial&device=" + URLEncoder.encode(device, "UTF-8")
+                val sep = if (base.contains("?")) "&" else "?"
+                val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "MersoTranslator-License")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body.trim())
+                if (json.optBoolean("ok", false)) {
+                    val remaining = json.optLong("remainingMs", 0L)
+                    prefs(appCtx).edit()
+                        .putLong("trial_remaining_ms", remaining)
+                        .putLong("trial_checked_at", System.currentTimeMillis())
+                        .apply()
+                    active = remaining > 0L
+                    Log.d(TAG, "trial check: active=$active remainingMs=$remaining")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "trial check failed, keeping cached state: $e")
+            }
+            main.post { onDone(active) }
         }
     }
 
