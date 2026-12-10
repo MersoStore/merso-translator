@@ -30,6 +30,14 @@ class ModeActivity : Activity() {
             if (!locked && activationShown) recreate()
             else if (locked && !activationShown) showActivationScreen()
         }
+        // 1-day free trial: a non-activated device gets 24h of full use
+        // from its first server check. If the trial is active, let the
+        // user in even though the paid gate would otherwise lock them.
+        LicenseGate.checkTrialAsync(this) { trialActive ->
+            if (isFinishing || isDestroyed) return@checkTrialAsync
+            if (trialActive && activationShown) recreate()
+            else if (!trialActive && !activationShown && LicenseGate.isLocked(this)) showActivationScreen()
+        }
         if (LicenseGate.isLocked(this)) {
             showActivationScreen()
             return
@@ -63,6 +71,17 @@ class ModeActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(18))
         })
+
+        // Free-trial banner: show how much of the 1-day trial is left.
+        if (LicenseGate.isTrialActive(this)) {
+            root.addView(Ui.bodyText(this, Str.p(
+                "🎁 فترة تجريبية مجانية — " + LicenseGate.trialRemainingText(this),
+                "🎁 Free trial — " + LicenseGate.trialRemainingText(this)
+            ), 14f, Ui.GOLD).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(10))
+            })
+        }
 
         val rpCard = Ui.card(this)
         rpCard.addView(TextView(this).apply {
@@ -153,6 +172,17 @@ class ModeActivity : Activity() {
             ),
             15f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
+
+        if (LicenseGate.trialExpired(this)) {
+            root.addView(Ui.bodyText(
+                this,
+                Str.p(
+                    "انتهت الفترة التجريبية المجانية (يوم واحد). فعّل التطبيق عشان تكمل.",
+                    "Your 1-day free trial has ended. Activate the app to continue."
+                ),
+                14f, "#FF6B6B"
+            ).apply { gravity = Gravity.CENTER })
+        }
 
         val card = Ui.card(this)
         card.addView(Ui.primaryButton(this, Str.p("فتح بوت التفعيل", "Open Activation Bot")).apply {
