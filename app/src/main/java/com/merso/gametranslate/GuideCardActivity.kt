@@ -14,6 +14,10 @@ class GuideCardActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Screen-guide steps use the phone's IP:8080 page; keep it serving
+        // even if this guide was reached before the pairing wizard.
+        TvServer.init(this)
+        TvServer.start()
 
         val root = Ui.screenRoot(this)
         when (intent.getStringExtra("guide")) {
