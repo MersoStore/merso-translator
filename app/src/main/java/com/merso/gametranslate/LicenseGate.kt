@@ -214,6 +214,16 @@ object LicenseGate {
             .apply()
     }
 
+    private fun persistActivationHash(ctx: Context, hash: String, deviceUsed: String) {
+        prefs(ctx).edit()
+            .putBoolean("gate_activated", true)
+            .putString("gate_code_hash", hash)
+            .putString("gate_activation_device_id", deviceUsed)
+            .putString("license_device_id", deviceUsed)
+            .putLong("gate_last_check", System.currentTimeMillis())
+            .apply()
+    }
+
     private fun clearActivation(ctx: Context) {
         prefs(ctx).edit()
             .putBoolean("gate_activated", false)
@@ -236,7 +246,7 @@ object LicenseGate {
         val sp = prefs(appCtx)
         val hash = sp.getString("gate_code_hash", "") ?: ""
         if (!sp.getBoolean("gate_activated", false) || hash.isBlank()) {
-            onDone(isLocked(appCtx))
+            restoreAsync(appCtx, onDone)
             return
         }
         val lastCheck = sp.getLong("gate_last_check", 0L)
@@ -286,6 +296,39 @@ object LicenseGate {
     }
 
     /**
+     * Restore an activation that is still bound to this stable device id
+     * after clear-data/reinstall. The server returns only the code hash;
+     * network failure or no bound code keeps the current locked/trial state.
+     */
+    private fun restoreAsync(ctx: Context, onDone: (locked: Boolean) -> Unit) {
+        val base = cachedLicenseUrl(ctx).ifBlank { DEFAULT_LICENSE_URL }
+        val stable = stableDeviceId(ctx)
+        exec.execute {
+            try {
+                val q = "action=restore&device=" + URLEncoder.encode(stable, "UTF-8") +
+                    "&info=" + URLEncoder.encode(deviceInfo(ctx).toString(), "UTF-8")
+                val sep = if (base.contains("?")) "&" else "?"
+                val conn = URL("$base$sep$q").openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "MersoTranslator-License")
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body.trim())
+                val restoredHash = json.optString("hash", "").trim().lowercase()
+                if (json.optBoolean("ok", false) && restoredHash.matches(Regex("[0-9a-f]{64}"))) {
+                    persistActivationHash(ctx, restoredHash, stable)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "activation restore failed, keeping local state: $e")
+            }
+            val locked = isLocked(ctx)
+            main.post { onDone(locked) }
+        }
+    }
+
+    /**
      * Check the 1-day trial with the license server. The server records
      * the first-seen time per stable device id, so uninstall/reinstall
      * cannot restart the trial. On network failure the cached result is
@@ -301,6 +344,10 @@ object LicenseGate {
         val base = cachedLicenseUrl(appCtx).ifBlank { DEFAULT_LICENSE_URL }
         val device = stableDeviceId(appCtx)
         exec.execute {
+            if (isActivated(appCtx)) {
+                main.post { onDone(false) }
+                return@execute
+            }
             var active = isTrialActive(appCtx)
             try {
                 val q = "action=trial&device=" + URLEncoder.encode(device, "UTF-8")
