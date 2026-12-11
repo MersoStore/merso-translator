@@ -20,6 +20,11 @@ class ScreenTypeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The LG guide tells the user to enter this phone's IP:8080 on
+        // the TV, so the LAN page must already be serving from here —
+        // not only after they reach the pairing wizard.
+        TvServer.init(this)
+        TvServer.start()
         fromSettings = intent.getBooleanExtra("from_settings", false)
         selectedType = Prefs.screenType(this)
         initialType = selectedType
